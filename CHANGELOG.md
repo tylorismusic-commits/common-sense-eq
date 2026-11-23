@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Publishes the insert short name (`CSEQ`) and its response curve, which
+  Suite Control draws above the EQ page controls.
+
+## Unreleased
+
 - Suite insert support (Linux): registers on the Suite Control peer bus as an
   insert, publishes all 101 parameters with metadata and formatted readouts,
   adopts remote edits and the LINK assignment (the LV2 wrapper keeps a remote

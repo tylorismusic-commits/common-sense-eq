@@ -34,6 +34,7 @@
 #include "cse/value_text.hpp"
 #include "insert_peer.hpp"
 #include "dsp/inline_curve.hpp"
+#include "dsp/curve.hpp"
 #include "dsp/strip.hpp"
 #include "ui/panel.hpp"
 
@@ -182,7 +183,7 @@ public:
   // -------------------------------------------------------------------------
   // Parameters
   // -------------------------------------------------------------------------
-  Params readParams() {
+  Params buildParams() const {
     Params p;
     p.enabled = values[PORT_ENABLE].load() > 0.5f;
     p.outputGainDb = values[PORT_OUTPUT_GAIN].load();
@@ -208,8 +209,11 @@ public:
       bp.dynMode =
           static_cast<int>(std::lround(values[bandParam(b, kSlotDynMode)].load()));
     }
-    params = p;
     return p;
+  }
+  Params readParams() {
+    params = buildParams();
+    return params;
   }
 
   void setParam(uint32_t id, float value) {
@@ -333,6 +337,7 @@ public:
       suite::peer::ParamMeta meta[kParamCount];
       cse::fillParamMeta(meta);
       s->peer.publishMeta(meta, kParamCount);
+    s->peer.setShortName("CSEQ");
       s->peer.publishLink(s->linkBus.load(std::memory_order_relaxed),
                           s->linkChannel.load(std::memory_order_relaxed),
                           s->linkSlot.load(std::memory_order_relaxed));
@@ -352,6 +357,14 @@ public:
               formatValue(kParams[i], current, text, sizeof(text));
               s->peer.publishText(i, text);
             }
+            const Params curveParams = s->buildParams();
+            float points[suite::peer::kMaxCurve];
+            for (int k = 0; k < suite::peer::kMaxCurve; ++k) {
+              const double f = 20.0 * std::pow(1000.0, k / (suite::peer::kMaxCurve - 1.0));
+              points[k] = totalResponseDb(curveParams, static_cast<float>(f),
+                                          static_cast<float>(s->sampleRate));
+            }
+            s->peer.publishCurve(points, suite::peer::kMaxCurve);
             suite::peer::LinkInfo link;
             if (s->peer.takeRemoteLink(&link)) {
               s->linkBus.store(link.bus, std::memory_order_relaxed);

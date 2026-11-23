@@ -164,6 +164,14 @@ int main(int argc, char** argv) {
     char text[32] = {};
     hub.text(hubEntry, 1, text, sizeof(text));
     check(text[0] != '\0', "input readout is published");
+    check(std::strcmp(hub.shortName(hubEntry), "CSEQ") == 0,
+          "EQ publishes its short name");
+    check(hub.curveCount(hubEntry) == suite::peer::kMaxCurve,
+          "EQ publishes its response curve");
+    float curve[suite::peer::kMaxCurve] = {};
+    check(hub.curve(hubEntry, curve, suite::peer::kMaxCurve) ==
+              suite::peer::kMaxCurve,
+          "response curve can be read");
   }
 
   plugin->deactivate(plugin);

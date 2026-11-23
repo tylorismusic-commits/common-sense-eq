@@ -16,6 +16,7 @@
 
 #include "cse/param_info.hpp"
 #include "cse/value_text.hpp"
+#include "dsp/curve.hpp"
 #include "dsp/inline_curve.hpp"
 #include "dsp/params.hpp"
 #include "dsp/strip.hpp"
@@ -135,8 +136,7 @@ static float readPort(Instance* self, uint32_t index) noexcept {
   return clampToInfo(index, value, fallback);
 }
 
-static void readParams(Instance* self) noexcept {
-  Params& p = self->params;
+static void readParams(Instance* self, Params& p) noexcept {
   p.enabled = readPort(self, PORT_ENABLE) > 0.5f;
   p.outputGainDb = readPort(self, PORT_OUTPUT_GAIN);
   p.analyzerMode = static_cast<int>(std::lround(readPort(self, PORT_ANALYZER_MODE)));
@@ -157,6 +157,10 @@ static void readParams(Instance* self) noexcept {
     bp.dynRangeDb = readPort(self, bandParam(b, kSlotDynRange));
     bp.dynMode = static_cast<int>(std::lround(readPort(self, bandParam(b, kSlotDynMode))));
   }
+}
+
+static void readParams(Instance* self) noexcept {
+  readParams(self, self->params);
 }
 
 static void writeTelemetry(Instance* self) noexcept {
@@ -228,6 +232,7 @@ extern "C" void lv2_activate(LV2_Handle handle) {
     suite::peer::ParamMeta meta[kParamCount];
     cse::fillParamMeta(meta);
     self->peer.publishMeta(meta, kParamCount);
+    self->peer.setShortName("CSEQ");
     self->peer.publishLink(self->linkBus.load(std::memory_order_relaxed),
                            self->linkChannel.load(std::memory_order_relaxed),
                            self->linkSlot.load(std::memory_order_relaxed));
@@ -260,6 +265,15 @@ extern "C" void lv2_activate(LV2_Handle handle) {
             cse::formatValue(info, effective, text, sizeof(text));
             self->peer.publishText(i, text);
           }
+          Params curveParams;
+          readParams(self, curveParams);
+          float points[suite::peer::kMaxCurve];
+          for (int k = 0; k < suite::peer::kMaxCurve; ++k) {
+            const double f = 20.0 * std::pow(1000.0, k / (suite::peer::kMaxCurve - 1.0));
+            points[k] = cse::totalResponseDb(curveParams, static_cast<float>(f),
+                                             48000.0f);
+          }
+          self->peer.publishCurve(points, suite::peer::kMaxCurve);
           suite::peer::LinkInfo link;
           if (self->peer.takeRemoteLink(&link)) {
             self->linkBus.store(link.bus, std::memory_order_relaxed);
