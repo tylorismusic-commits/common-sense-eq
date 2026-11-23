@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Suite insert support (Linux): registers on the Suite Control peer bus as an
+  insert, publishes all 101 parameters with metadata and formatted readouts,
+  adopts remote edits and the LINK assignment (the LV2 wrapper keeps a remote
+  override per parameter), and saves state including the link.  CLAP and LV2
+  hide their symbols.
+
 ## 0.1.3
 
 - Ctrl + wheel adjusts a band's gain without grabbing its handle, like the

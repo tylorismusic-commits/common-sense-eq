@@ -4,14 +4,22 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <new>
+#include <thread>
+#include <vector>
 
+#include <lv2/atom/atom.h>
 #include <lv2/core/lv2.h>
+#include <lv2/state/state.h>
+#include <lv2/urid/urid.h>
 
 #include "cse/param_info.hpp"
+#include "cse/value_text.hpp"
 #include "dsp/inline_curve.hpp"
 #include "dsp/params.hpp"
 #include "dsp/strip.hpp"
+#include "insert_peer.hpp"
 
 namespace cse {
 
@@ -51,6 +59,23 @@ public:
   // Seqlock-protected snapshot for the GUI thread renderer.
   std::atomic<uint32_t> seq{0};
   InlineSnapshot snapshot;
+
+  // Insert peer (protocol v5).  The host owns the control ports and rewrites
+  // them every block, so remote edits live in an override layer that readPort
+  // consults; a real host change clears the override.
+  suite::peer::Client peer;
+  bool peerRegistered = false;
+  std::thread peerThread;
+  std::atomic<bool> peerRun{false};
+  std::atomic<uint32_t> linkBus{0};
+  std::atomic<uint32_t> linkChannel{0};
+  std::atomic<uint32_t> linkSlot{0};
+  std::atomic<float> remoteValue[PORT_COUNT];
+  std::atomic<uint8_t> remoteOn[PORT_COUNT];
+  float hostLast[PORT_COUNT] = {};
+  const LV2_URID_Map* uridMap = nullptr;
+  uint32_t chunkType = 0;
+  uint32_t stateKey = 0;
 
   void publish() noexcept {
     const uint32_t s = seq.load(std::memory_order_relaxed);
@@ -99,6 +124,10 @@ static float clampToInfo(uint32_t index, float value,
 static float readPort(Instance* self, uint32_t index) noexcept {
   const ParamInfo* info = infoFor(index);
   const float fallback = info ? info->def : 0.0f;
+  if (index < PORT_COUNT &&
+      self->remoteOn[index].load(std::memory_order_acquire)) {
+    return self->remoteValue[index].load(std::memory_order_relaxed);
+  }
   float value = fallback;
   if (index < PORT_COUNT && self->ports[index]) {
     value = self->ports[index][0];
@@ -158,6 +187,13 @@ extern "C" LV2_Handle lv2_instantiate(const LV2_Descriptor*, double rate,
     if (!std::strcmp((*f)->URI, kInlineQueueDrawURI) && (*f)->data) {
       self->queueDraw = static_cast<const InlineDisplayQueueDraw*>(
           static_cast<const void*>((*f)->data));
+    } else if (!std::strcmp((*f)->URI, LV2_URID__map) && (*f)->data) {
+      self->uridMap = static_cast<const LV2_URID_Map*>(f[0]->data);
+      self->chunkType =
+          self->uridMap->map(self->uridMap->handle, LV2_ATOM__Chunk);
+      self->stateKey = self->uridMap->map(
+          self->uridMap->handle,
+          "https://github.com/tylorismusic-commits/common-sense-eq#insert");
     }
   }
   self->sampleRate = std::max(8000.0f, static_cast<float>(rate));
@@ -185,6 +221,57 @@ extern "C" void lv2_activate(LV2_Handle handle) {
   self->strip.setTargets(self->params);
   self->strip.reset();
   self->publish();
+  if (!self->peerRegistered &&
+      self->peer.registerSlot(0, "Common Sense EQ", kParamCount,
+                              suite::peer::kKindInsert, 0) >= 0) {
+    self->peerRegistered = true;
+    suite::peer::ParamMeta meta[kParamCount];
+    cse::fillParamMeta(meta);
+    self->peer.publishMeta(meta, kParamCount);
+    self->peer.publishLink(self->linkBus.load(std::memory_order_relaxed),
+                           self->linkChannel.load(std::memory_order_relaxed),
+                           self->linkSlot.load(std::memory_order_relaxed));
+    self->peerRun.store(true, std::memory_order_relaxed);
+    self->peerThread = std::thread([self] {
+      while (self->peerRun.load(std::memory_order_relaxed)) {
+        if (self->peerRegistered) {
+          for (int i = 0; i < kParamCount; ++i) {
+            const ParamInfo& info = kParams[i];
+            const uint32_t port = info.index;
+            const float host = self->ports[port] ? self->ports[port][0]
+                                                 : info.def;
+            double requested = 0.0;
+            if (self->peer.takeRemote(i, &requested)) {
+              self->remoteValue[port].store(static_cast<float>(requested),
+                                            std::memory_order_relaxed);
+              self->remoteOn[port].store(1, std::memory_order_release);
+              self->hostLast[port] = host;
+            } else if (self->remoteOn[port].load(std::memory_order_acquire) &&
+                       std::fabs(host - self->hostLast[port]) > 1e-6f) {
+              // The host moved this control: the host wins.
+              self->remoteOn[port].store(0, std::memory_order_release);
+            }
+            const float effective =
+                self->remoteOn[port].load(std::memory_order_acquire)
+                    ? self->remoteValue[port].load(std::memory_order_relaxed)
+                    : host;
+            self->peer.publish(i, effective);
+            char text[24] = {};
+            cse::formatValue(info, effective, text, sizeof(text));
+            self->peer.publishText(i, text);
+          }
+          suite::peer::LinkInfo link;
+          if (self->peer.takeRemoteLink(&link)) {
+            self->linkBus.store(link.bus, std::memory_order_relaxed);
+            self->linkChannel.store(link.channel, std::memory_order_relaxed);
+            self->linkSlot.store(link.slot, std::memory_order_relaxed);
+          }
+          self->peer.beat();
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+      }
+    });
+  }
 }
 
 extern "C" void lv2_run(LV2_Handle handle, uint32_t frames) {
@@ -229,11 +316,118 @@ extern "C" void lv2_deactivate(LV2_Handle handle) {
   if (self) {
     self->strip.reset();
     self->publish();
+    if (self->peerRun.exchange(false) && self->peerThread.joinable()) {
+      self->peerThread.join();
+    }
+    if (self->peerRegistered) {
+      self->peer.unregisterSlot();
+      self->peerRegistered = false;
+    }
   }
 }
 
 extern "C" void lv2_cleanup(LV2_Handle handle) {
-  delete static_cast<Instance*>(handle);
+  Instance* self = static_cast<Instance*>(handle);
+  if (self && self->peerRun.exchange(false) && self->peerThread.joinable()) {
+    self->peerThread.join();
+  }
+  delete self;
+}
+
+// --------------------------------------------------------------- LV2 state
+
+static constexpr uint32_t kStateMagic = 0x45515343;  // CSEQ
+static constexpr uint32_t kStateVersion = 1;
+
+static LV2_State_Status stateSave(LV2_Handle handle,
+                                  LV2_State_Store_Function store,
+                                  LV2_State_Handle storeHandle, uint32_t,
+                                  const LV2_Feature* const*) {
+  Instance* self = static_cast<Instance*>(handle);
+  if (!self->chunkType || !self->stateKey) {
+    return LV2_STATE_ERR_UNKNOWN;
+  }
+  std::vector<uint8_t> blob(12 + kParamCount * sizeof(double) +
+                            3 * sizeof(uint32_t));
+  std::memcpy(blob.data(), &kStateMagic, 4);
+  std::memcpy(blob.data() + 4, &kStateVersion, 4);
+  const uint32_t count = kParamCount;
+  std::memcpy(blob.data() + 8, &count, 4);
+  size_t offset = 12;
+  for (int i = 0; i < kParamCount; ++i) {
+    const uint32_t port = kParams[i].index;
+    const float host = self->ports[port] ? self->ports[port][0] : kParams[i].def;
+    const float effective =
+        self->remoteOn[port].load(std::memory_order_acquire)
+            ? self->remoteValue[port].load(std::memory_order_relaxed)
+            : host;
+    const double v = effective;
+    std::memcpy(blob.data() + offset, &v, sizeof(double));
+    offset += sizeof(double);
+  }
+  const uint32_t link[3] = {self->linkBus.load(std::memory_order_relaxed),
+                            self->linkChannel.load(std::memory_order_relaxed),
+                            self->linkSlot.load(std::memory_order_relaxed)};
+  std::memcpy(blob.data() + offset, link, sizeof(link));
+  return store(storeHandle, self->stateKey, blob.data(), blob.size(),
+               self->chunkType, LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE);
+}
+
+static LV2_State_Status stateRestore(LV2_Handle handle,
+                                     LV2_State_Retrieve_Function retrieve,
+                                     LV2_State_Handle stateHandle, uint32_t,
+                                     const LV2_Feature* const*) {
+  Instance* self = static_cast<Instance*>(handle);
+  size_t size = 0;
+  uint32_t type = 0;
+  uint32_t flags = 0;
+  const void* data = retrieve(stateHandle, self->stateKey, &size, &type, &flags);
+  if (!data) return LV2_STATE_ERR_NO_PROPERTY;
+  if (!self->chunkType || type != self->chunkType) {
+    return LV2_STATE_ERR_BAD_TYPE;
+  }
+  const size_t expected =
+      12 + kParamCount * sizeof(double) + 3 * sizeof(uint32_t);
+  if (size != expected) return LV2_STATE_ERR_BAD_TYPE;
+  const uint8_t* bytes = static_cast<const uint8_t*>(data);
+  uint32_t magic = 0, version = 0, stored = 0;
+  std::memcpy(&magic, bytes, 4);
+  std::memcpy(&version, bytes + 4, 4);
+  std::memcpy(&stored, bytes + 8, 4);
+  if (magic != kStateMagic || version != kStateVersion ||
+      stored != static_cast<uint32_t>(kParamCount)) {
+    return LV2_STATE_ERR_UNKNOWN;
+  }
+  size_t offset = 12;
+  for (int i = 0; i < kParamCount; ++i) {
+    double v = 0.0;
+    std::memcpy(&v, bytes + offset, sizeof(double));
+    offset += sizeof(double);
+    const uint32_t port = kParams[i].index;
+    self->remoteValue[port].store(static_cast<float>(v),
+                                  std::memory_order_relaxed);
+    self->remoteOn[port].store(1, std::memory_order_release);
+    self->hostLast[port] =
+        self->ports[port] ? self->ports[port][0] : kParams[i].def;
+  }
+  uint32_t link[3] = {};
+  std::memcpy(link, bytes + offset, sizeof(link));
+  self->linkBus.store(link[0], std::memory_order_relaxed);
+  self->linkChannel.store(link[1], std::memory_order_relaxed);
+  self->linkSlot.store(link[2], std::memory_order_relaxed);
+  readParams(self);
+  self->strip.setTargets(self->params);
+  self->publish();
+  return LV2_STATE_SUCCESS;
+}
+
+static const LV2_State_Interface kStateInterface = {stateSave, stateRestore};
+
+static const void* extensionData(const char* uri) {
+  if (uri && !std::strcmp(uri, LV2_STATE__interface)) {
+    return &kStateInterface;
+  }
+  return nullptr;
 }
 
 static InlineDisplaySurface* renderInline(void* instance, uint32_t width,
@@ -262,6 +456,9 @@ static const InlineDisplayInterface kDisplayInterface = {&renderInline};
 extern "C" const void* lv2_extension_data(const char* uri) {
   if (!std::strcmp(uri, kInlineInterfaceURI)) {
     return &kDisplayInterface;
+  }
+  if (!std::strcmp(uri, LV2_STATE__interface)) {
+    return &kStateInterface;
   }
   return nullptr;
 }

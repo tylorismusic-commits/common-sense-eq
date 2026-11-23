@@ -8,6 +8,7 @@
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix units: <http://lv2plug.in/ns/extensions/units#> .
 @prefix ui:   <http://lv2plug.in/ns/extensions/ui#> .
+@prefix state: <http://lv2plug.in/ns/ext/state#> .
 
 @prefix cse: <https://github.com/tylorismusic-commits/common-sense-eq> .
 
@@ -19,7 +20,7 @@
 	lv2:microVersion 0 ;
 	lv2:project <https://github.com/tylorismusic-commits/common-sense-eq> ;
 	lv2:optionalFeature lv2:hardRTCapable , idpy:queue_draw , idpy:in_gui ;
-	lv2:extensionData idpy:interface ;
+	lv2:extensionData idpy:interface , state:interface ;
 	doap:license <https://spdx.org/licenses/GPL-3.0-or-later.html> ;
 	doap:name "Common Sense EQ" ;
 	doap:description "Eight-band channel EQ with dynamic bands, an analyzer, and inline mixer-strip displays." ;
@@ -160,7 +161,7 @@
 			lv2:symbol "low_cut_q" ;
 			lv2:name "Low Cut Q" ;
 			pg:group <https://github.com/tylorismusic-commits/common-sense-eq#band1> ;
-			lv2:default 0.71 ;
+			lv2:default 1 ;
 			lv2:minimum 0.1 ;
 			lv2:maximum 25 ;
 			lv2:portProperty lv2:logarithmic ;
@@ -301,7 +302,7 @@
 			lv2:symbol "low_shelf_q" ;
 			lv2:name "Low Shelf Q" ;
 			pg:group <https://github.com/tylorismusic-commits/common-sense-eq#band2> ;
-			lv2:default 0.71 ;
+			lv2:default 1 ;
 			lv2:minimum 0.1 ;
 			lv2:maximum 25 ;
 			lv2:portProperty lv2:logarithmic ;
@@ -442,7 +443,7 @@
 			lv2:symbol "bell1_q" ;
 			lv2:name "Bell 1 Q" ;
 			pg:group <https://github.com/tylorismusic-commits/common-sense-eq#band3> ;
-			lv2:default 0.6 ;
+			lv2:default 1 ;
 			lv2:minimum 0.1 ;
 			lv2:maximum 25 ;
 			lv2:portProperty lv2:logarithmic ;
@@ -583,7 +584,7 @@
 			lv2:symbol "bell2_q" ;
 			lv2:name "Bell 2 Q" ;
 			pg:group <https://github.com/tylorismusic-commits/common-sense-eq#band4> ;
-			lv2:default 0.78 ;
+			lv2:default 1 ;
 			lv2:minimum 0.1 ;
 			lv2:maximum 25 ;
 			lv2:portProperty lv2:logarithmic ;
@@ -724,7 +725,7 @@
 			lv2:symbol "bell3_q" ;
 			lv2:name "Bell 3 Q" ;
 			pg:group <https://github.com/tylorismusic-commits/common-sense-eq#band5> ;
-			lv2:default 0.3 ;
+			lv2:default 1 ;
 			lv2:minimum 0.1 ;
 			lv2:maximum 25 ;
 			lv2:portProperty lv2:logarithmic ;
@@ -865,7 +866,7 @@
 			lv2:symbol "bell4_q" ;
 			lv2:name "Bell 4 Q" ;
 			pg:group <https://github.com/tylorismusic-commits/common-sense-eq#band6> ;
-			lv2:default 0.2 ;
+			lv2:default 1 ;
 			lv2:minimum 0.1 ;
 			lv2:maximum 25 ;
 			lv2:portProperty lv2:logarithmic ;
@@ -1006,7 +1007,7 @@
 			lv2:symbol "high_shelf_q" ;
 			lv2:name "High Shelf Q" ;
 			pg:group <https://github.com/tylorismusic-commits/common-sense-eq#band7> ;
-			lv2:default 0.71 ;
+			lv2:default 1 ;
 			lv2:minimum 0.1 ;
 			lv2:maximum 25 ;
 			lv2:portProperty lv2:logarithmic ;
@@ -1147,7 +1148,7 @@
 			lv2:symbol "high_cut_q" ;
 			lv2:name "High Cut Q" ;
 			pg:group <https://github.com/tylorismusic-commits/common-sense-eq#band8> ;
-			lv2:default 0.71 ;
+			lv2:default 1 ;
 			lv2:minimum 0.1 ;
 			lv2:maximum 25 ;
 			lv2:portProperty lv2:logarithmic ;

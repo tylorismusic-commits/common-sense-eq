@@ -12,6 +12,12 @@ enable_testing()
 
 find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
+
+function(suite_hide_symbols target)
+  set_target_properties(${target} PROPERTIES
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN YES)
+endfunction()
 pkg_check_modules(LV2 REQUIRED IMPORTED_TARGET lv2)
 pkg_check_modules(LILV QUIET IMPORTED_TARGET lilv-0)
 pkg_check_modules(CAIRO REQUIRED IMPORTED_TARGET cairo)
@@ -344,3 +350,22 @@ if(CSE_XTST_LIBRARY AND CSE_XVFB_RUN)
       "com.tylorismusic.commonsense" "--gui")
 endif()
 endif()  # CSE_X11
+
+if(TARGET common-sense-eq)
+  suite_hide_symbols(common-sense-eq)
+endif()
+if(TARGET common_sense_eq_clap)
+  suite_hide_symbols(common_sense_eq_clap)
+endif()
+if(TARGET common_sense_eq_ui)
+  suite_hide_symbols(common_sense_eq_ui)
+endif()
+
+add_executable(cse_peer_insert_test test/peer_insert_test.cpp)
+target_include_directories(cse_peer_insert_test PRIVATE
+  "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/third_party/clap/include")
+target_link_libraries(cse_peer_insert_test PRIVATE ${CMAKE_DL_LIBS})
+target_compile_features(cse_peer_insert_test PRIVATE cxx_std_17)
+add_dependencies(cse_peer_insert_test common_sense_eq_clap_bundle)
+add_test(NAME cse_peer_insert
+  COMMAND cse_peer_insert_test "${CMAKE_BINARY_DIR}/clap/CommonSenseEQ.clap")

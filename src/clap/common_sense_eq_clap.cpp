@@ -31,6 +31,8 @@
 
 #include "clap/reaper_embed.hpp"
 #include "cse/param_info.hpp"
+#include "cse/value_text.hpp"
+#include "insert_peer.hpp"
 #include "dsp/inline_curve.hpp"
 #include "dsp/strip.hpp"
 #include "ui/panel.hpp"
@@ -56,54 +58,6 @@ static const char* groupName(int group) {
     return kGroupNames[group];
   }
   return "";
-}
-
-static void formatValue(const ParamInfo& info, double value, char* out,
-                        uint32_t size) {
-  if (info.toggle) {
-    std::snprintf(out, size, "%s", value > 0.5 ? "On" : "Off");
-    return;
-  }
-  if (info.enumeration) {
-    for (int i = 0; i < info.pointCount; ++i) {
-      if (std::fabs(info.points[i].value - value) < 0.001) {
-        std::snprintf(out, size, "%s", info.points[i].label);
-        return;
-      }
-    }
-    std::snprintf(out, size, "%.0f", value);
-    return;
-  }
-  const char* symbol = info.symbol;
-  if (std::strstr(symbol, "_freq")) {
-    if (value >= 1000.0) {
-      std::snprintf(out, size, "%.0f Hz", value);
-    } else if (value >= 100.0) {
-      std::snprintf(out, size, "%.0f Hz", value);
-    } else {
-      std::snprintf(out, size, "%.1f Hz", value);
-    }
-  } else if (std::strstr(symbol, "attack") ||
-             std::strstr(symbol, "release")) {
-    if (value >= 1000.0) {
-      std::snprintf(out, size, "%.2f s", value * 0.001);
-    } else if (value >= 100.0) {
-      std::snprintf(out, size, "%.0f ms", value);
-    } else {
-      std::snprintf(out, size, "%.1f ms", value);
-    }
-  } else if (std::strstr(symbol, "_q")) {
-    std::snprintf(out, size, "%.2f", value);
-  } else if (std::strstr(symbol, "ratio")) {
-    std::snprintf(out, size, "%.1f:1", value);
-  } else if (std::strstr(symbol, "_gain") || std::strstr(symbol, "range") ||
-             std::strstr(symbol, "threshold")) {
-    std::snprintf(out, size, "%+.1f dB", value);
-  } else if (std::strstr(symbol, "slope")) {
-    std::snprintf(out, size, "%.0f dB/Oct", value);
-  } else {
-    std::snprintf(out, size, "%.2f", value);
-  }
 }
 
 static double parseValue(const ParamInfo& info, const char* text) {
@@ -353,7 +307,13 @@ public:
     return s && s->host;
   }
 
-  static void CLAP_ABI destroy(const clap_plugin_t* p) { delete self(p); }
+  static void CLAP_ABI destroy(const clap_plugin_t* p) {
+    ClapPlugin* s = self(p);
+    if (s && s->peerRun.exchange(false) && s->peerThread.joinable()) {
+      s->peerThread.join();
+    }
+    delete s;
+  }
 
   static bool CLAP_ABI activate(const clap_plugin_t* p, double sampleRate,
                                 uint32_t, uint32_t) {
@@ -366,6 +326,44 @@ public:
     s->strip.setTargets(s->readParams());
     s->strip.reset();
     s->publish();
+    if (!s->peerRegistered &&
+        s->peer.registerSlot(0, "Common Sense EQ", kParamCount,
+                             suite::peer::kKindInsert, 0) >= 0) {
+      s->peerRegistered = true;
+      suite::peer::ParamMeta meta[kParamCount];
+      cse::fillParamMeta(meta);
+      s->peer.publishMeta(meta, kParamCount);
+      s->peer.publishLink(s->linkBus.load(std::memory_order_relaxed),
+                          s->linkChannel.load(std::memory_order_relaxed),
+                          s->linkSlot.load(std::memory_order_relaxed));
+      s->peerRun.store(true, std::memory_order_relaxed);
+      s->peerThread = std::thread([s] {
+        while (s->peerRun.load(std::memory_order_relaxed)) {
+          if (s->peerRegistered) {
+            for (int i = 0; i < kParamCount; ++i) {
+              const uint32_t id = kParams[i].index;
+              double v = 0.0;
+              if (s->peer.takeRemote(i, &v)) {
+                s->setParam(id, static_cast<float>(v));
+              }
+              const double current = s->values[id].load();
+              s->peer.publish(i, current);
+              char text[24] = {};
+              formatValue(kParams[i], current, text, sizeof(text));
+              s->peer.publishText(i, text);
+            }
+            suite::peer::LinkInfo link;
+            if (s->peer.takeRemoteLink(&link)) {
+              s->linkBus.store(link.bus, std::memory_order_relaxed);
+              s->linkChannel.store(link.channel, std::memory_order_relaxed);
+              s->linkSlot.store(link.slot, std::memory_order_relaxed);
+            }
+            s->peer.beat();
+          }
+          std::this_thread::sleep_for(std::chrono::milliseconds(40));
+        }
+      });
+    }
     return true;
   }
 
@@ -373,6 +371,13 @@ public:
     ClapPlugin* s = self(p);
     if (s) {
       s->strip.reset();
+      if (s->peerRun.exchange(false) && s->peerThread.joinable()) {
+        s->peerThread.join();
+      }
+      if (s->peerRegistered) {
+        s->peer.unregisterSlot();
+        s->peerRegistered = false;
+      }
     }
   }
 
@@ -491,6 +496,11 @@ public:
                     static_cast<double>(s->values[id].load()));
       out += line;
     }
+    std::snprintf(line, sizeof(line), "LINK %u %u %u\n",
+                  s->linkBus.load(std::memory_order_relaxed),
+                  s->linkChannel.load(std::memory_order_relaxed),
+                  s->linkSlot.load(std::memory_order_relaxed));
+    out += line;
     const char* data = out.data();
     uint64_t left = out.size();
     while (left > 0) {
@@ -550,6 +560,14 @@ public:
       cursor = end;
       while (*cursor == '\n' || *cursor == '\r' || *cursor == ' ') {
         ++cursor;
+      }
+    }
+    if (const char* link = std::strstr(buffer, "LINK ")) {
+      uint32_t bus = 0, channel = 0, slot = 0;
+      if (std::sscanf(link, "LINK %u %u %u", &bus, &channel, &slot) == 3) {
+        s->linkBus.store(bus, std::memory_order_relaxed);
+        s->linkChannel.store(channel, std::memory_order_relaxed);
+        s->linkSlot.store(slot, std::memory_order_relaxed);
       }
     }
     s->readParams();
@@ -1250,6 +1268,15 @@ public:
   std::atomic<bool> toUiDirty[PORT_COUNT];
   std::atomic<float> dynDb[kGrCount];
   std::atomic<float> spectrum[kSpectrumCount];
+
+  // Insert peer (protocol v5): Suite Control drives these values.
+  suite::peer::Client peer;
+  bool peerRegistered = false;
+  std::thread peerThread;
+  std::atomic<bool> peerRun{false};
+  std::atomic<uint32_t> linkBus{0};
+  std::atomic<uint32_t> linkChannel{0};
+  std::atomic<uint32_t> linkSlot{0};
 
   double sampleRate = 48000.0;
   Params params;
