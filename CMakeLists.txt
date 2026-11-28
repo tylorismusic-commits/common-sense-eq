@@ -353,9 +353,16 @@ if(CSE_XTST_LIBRARY)
     PkgConfig::X11 PkgConfig::CAIRO ${CSE_XTST_LIBRARY})
 endif()
 add_dependencies(common_sense_eq_clap_host_test common_sense_eq_clap_bundle)
+# A CLAP is a file on Linux and a bundle directory on macOS; dlopen needs the
+# executable inside the bundle, not the directory itself.
+set(CSE_CLAP_TEST_PATH "${CMAKE_BINARY_DIR}/clap/CommonSenseEQ.clap")
+if(APPLE)
+  set(CSE_CLAP_TEST_PATH
+      "${CMAKE_BINARY_DIR}/clap/CommonSenseEQ.clap/Contents/MacOS/CommonSenseEQ")
+endif()
 add_test(NAME common_sense_eq_clap_host
   COMMAND common_sense_eq_clap_host_test
-    "${CMAKE_BINARY_DIR}/clap/CommonSenseEQ.clap"
+    "${CSE_CLAP_TEST_PATH}"
     "com.tylorismusic.commonsense")
 if(CSE_XTST_LIBRARY AND CSE_XVFB_RUN)
   add_test(NAME common_sense_eq_clap_gui
@@ -383,4 +390,4 @@ target_link_libraries(cse_peer_insert_test PRIVATE ${CMAKE_DL_LIBS})
 target_compile_features(cse_peer_insert_test PRIVATE cxx_std_17)
 add_dependencies(cse_peer_insert_test common_sense_eq_clap_bundle)
 add_test(NAME cse_peer_insert
-  COMMAND cse_peer_insert_test "${CMAKE_BINARY_DIR}/clap/CommonSenseEQ.clap")
+  COMMAND cse_peer_insert_test "${CSE_CLAP_TEST_PATH}")
