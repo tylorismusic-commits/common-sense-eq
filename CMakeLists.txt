@@ -245,6 +245,21 @@ if(CODESIGN)
     DEPENDS common_sense_eq_auv2
     VERBATIM)
   add_dependencies(common_sense_eq_auv2_sign common_sense_eq_auv2_plist)
+
+# clap-wrapper embeds the CLAP and reads its metadata in PRE_BUILD steps, and
+# add_dependencies only *orders* the build -- it does not re-link the wrapper
+# when the CLAP changes.  A build that changed only the CLAP therefore kept the
+# previously embedded copy: the .clap was new but the AU/VST3 still loaded the
+# old plug-in.  Touching a source that both wrappers compile forces a re-link,
+# which re-runs the embed and the metadata helper.
+file(WRITE "${CMAKE_BINARY_DIR}/wrapper_stamp.cpp" "// wrapper build stamp\n")
+add_custom_target(common_sense_eq_wrapper_stamp ALL
+  COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_BINARY_DIR}/wrapper_stamp.cpp"
+  COMMENT "Stamping the wrapper rebuild")
+foreach(_wrapper common_sense_eq_vst3 common_sense_eq_auv2)
+  target_sources(${_wrapper} PRIVATE "${CMAKE_BINARY_DIR}/wrapper_stamp.cpp")
+  add_dependencies(${_wrapper} common_sense_eq_wrapper_stamp)
+endforeach()
 endif()
 elseif(CSE_X11)
 add_library(common_sense_eq_clap MODULE src/clap/common_sense_eq_clap.cpp)
