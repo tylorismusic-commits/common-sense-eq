@@ -1,6 +1,14 @@
 cmake_minimum_required(VERSION 3.16)
 project(common-sense-eq VERSION 0.1.4 LANGUAGES CXX)
 
+# The CLAP is a file on Linux and a bundle directory on macOS; tests that
+# dlopen it need the executable inside the bundle, not the directory itself.
+set(CSE_CLAP_TEST_PATH "${CMAKE_BINARY_DIR}/clap/CommonSenseEQ.clap")
+if(APPLE)
+  set(CSE_CLAP_TEST_PATH
+      "${CMAKE_BINARY_DIR}/clap/CommonSenseEQ.clap/Contents/MacOS/CommonSenseEQ")
+endif()
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -143,12 +151,6 @@ set_target_properties(common_sense_eq_clap PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/macos")
 
 set(CSE_CLAP_BUNDLE "${CMAKE_BINARY_DIR}/clap/CommonSenseEQ.clap")
-# A CLAP is a file on Linux and a bundle directory on macOS; tests that dlopen
-# it need the executable inside the bundle, not the directory itself.
-set(CSE_CLAP_TEST_PATH "${CSE_CLAP_BUNDLE}")
-if(APPLE)
-  set(CSE_CLAP_TEST_PATH "${CSE_CLAP_BUNDLE}/Contents/MacOS/CommonSenseEQ")
-endif()
 find_program(DYLIBBUNDLER dylibbundler)
 find_program(CODESIGN codesign)
 
