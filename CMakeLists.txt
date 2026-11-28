@@ -143,6 +143,12 @@ set_target_properties(common_sense_eq_clap PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/macos")
 
 set(CSE_CLAP_BUNDLE "${CMAKE_BINARY_DIR}/clap/CommonSenseEQ.clap")
+# A CLAP is a file on Linux and a bundle directory on macOS; tests that dlopen
+# it need the executable inside the bundle, not the directory itself.
+set(CSE_CLAP_TEST_PATH "${CSE_CLAP_BUNDLE}")
+if(APPLE)
+  set(CSE_CLAP_TEST_PATH "${CSE_CLAP_BUNDLE}/Contents/MacOS/CommonSenseEQ")
+endif()
 find_program(DYLIBBUNDLER dylibbundler)
 find_program(CODESIGN codesign)
 
@@ -353,13 +359,6 @@ if(CSE_XTST_LIBRARY)
     PkgConfig::X11 PkgConfig::CAIRO ${CSE_XTST_LIBRARY})
 endif()
 add_dependencies(common_sense_eq_clap_host_test common_sense_eq_clap_bundle)
-# A CLAP is a file on Linux and a bundle directory on macOS; dlopen needs the
-# executable inside the bundle, not the directory itself.
-set(CSE_CLAP_TEST_PATH "${CMAKE_BINARY_DIR}/clap/CommonSenseEQ.clap")
-if(APPLE)
-  set(CSE_CLAP_TEST_PATH
-      "${CMAKE_BINARY_DIR}/clap/CommonSenseEQ.clap/Contents/MacOS/CommonSenseEQ")
-endif()
 add_test(NAME common_sense_eq_clap_host
   COMMAND common_sense_eq_clap_host_test
     "${CSE_CLAP_TEST_PATH}"
