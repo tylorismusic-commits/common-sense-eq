@@ -390,5 +390,9 @@ target_include_directories(cse_peer_insert_test PRIVATE
 target_link_libraries(cse_peer_insert_test PRIVATE ${CMAKE_DL_LIBS})
 target_compile_features(cse_peer_insert_test PRIVATE cxx_std_17)
 add_dependencies(cse_peer_insert_test common_sense_eq_clap_bundle)
-add_test(NAME cse_peer_insert
-  COMMAND cse_peer_insert_test "${CSE_CLAP_TEST_PATH}")
+# The peer bus is a Linux shared-memory feature; on macOS the client is a
+# no-op, so there is no segment to map.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_test(NAME cse_peer_insert
+    COMMAND cse_peer_insert_test "${CSE_CLAP_TEST_PATH}")
+endif()
