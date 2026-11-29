@@ -173,7 +173,7 @@ public:
         "https://github.com/tylorismusic-commits/common-sense-eq",
         "",
         "https://github.com/tylorismusic-commits/common-sense-eq/issues",
-        "0.1.4",
+        "0.1.5",
         "Eight-band channel EQ with dynamic bands, an analyzer, and inline "
         "mixer-strip displays.",
         features};

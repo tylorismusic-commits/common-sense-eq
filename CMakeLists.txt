@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(common-sense-eq VERSION 0.1.4 LANGUAGES CXX)
+project(common-sense-eq VERSION 0.1.5 LANGUAGES CXX)
 
 # The CLAP is a file on Linux and a bundle directory on macOS; tests that
 # dlopen it need the executable inside the bundle, not the directory itself.
@@ -198,7 +198,7 @@ add_dependencies(common_sense_eq_vst3 common_sense_eq_clap_bundle)
 target_add_vst3_wrapper(TARGET common_sense_eq_vst3
   OUTPUT_NAME "CommonSenseEQ"
   BUNDLE_IDENTIFIER "com.tylorismusic.commonsense"
-  BUNDLE_VERSION "0.1.4"
+  BUNDLE_VERSION "0.1.5"
   ASSET_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/vst3"
   MACOS_EMBEDDED_CLAP_LOCATION "${CSE_CLAP_BUNDLE}")
 
@@ -207,7 +207,7 @@ add_dependencies(common_sense_eq_auv2 common_sense_eq_clap_bundle)
 target_add_auv2_wrapper(TARGET common_sense_eq_auv2
   OUTPUT_NAME "CommonSenseEQ"
   BUNDLE_IDENTIFIER "com.tylorismusic.commonsense"
-  BUNDLE_VERSION "0.1.4"
+  BUNDLE_VERSION "0.1.5"
   MANUFACTURER_NAME "tylorismusic"
   MANUFACTURER_CODE "Tylr"
   SUBTYPE_CODE "CsEQ"
