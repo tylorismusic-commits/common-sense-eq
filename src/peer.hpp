@@ -40,6 +40,7 @@ constexpr uint32_t kVersion = 6;
 constexpr int kSlots = 64;
 constexpr int kMaxParams = 128;
 constexpr int kNameBytes = 32;
+constexpr int kTrackBytes = 48;
 constexpr int kBusCount = 8;
 constexpr int kInsertSlots = 4;
 constexpr int kMaxLabels = 12;
@@ -124,6 +125,11 @@ struct Slot {
   std::atomic<uint32_t> linkStamp{0};
   char name[kNameBytes] = {};
   char shortName[8] = {};
+  // Host track identity (REAPER CLAP track-info): lets Suite Control scope
+  // its insert picker to inserts loaded on the same track as the strip.
+  // trackKey == 0 means unknown; trackName is for display.
+  char trackName[kTrackBytes] = {};
+  std::atomic<uint64_t> trackKey{0};
   // Optional response curve for the insert page (log-spaced 20 Hz..20 kHz).
   std::atomic<uint32_t> curveSeq{0};
   std::atomic<uint32_t> curveCount{0};
@@ -261,6 +267,8 @@ public:
         s.linkStamp.store(0, std::memory_order_relaxed);
         std::strncpy(s.name, name ? name : "", kNameBytes - 1);
         s.name[kNameBytes - 1] = '\0';
+        s.trackName[0] = '\0';
+        s.trackKey.store(0, std::memory_order_relaxed);
         s.shortName[0] = '\0';
         s.curveCount.store(0, std::memory_order_relaxed);
         s.curveSeq.store(0, std::memory_order_relaxed);
@@ -359,6 +367,21 @@ public:
   void setBus(uint32_t bus) noexcept {
     if (!seg_ || slot_ < 0) return;
     seg_->slot[slot_].bus.store(bus, std::memory_order_relaxed);
+  }
+
+  // Host track identity.  key == 0 means the host did not tell us which
+  // track this instance is on; Suite Control then falls back to showing all
+  // unassigned inserts.
+  void setTrackIdentity(const char* name, uint64_t key) noexcept {
+    if (!seg_ || slot_ < 0) return;
+    Slot& s = seg_->slot[slot_];
+    if (name && *name) {
+      std::strncpy(s.trackName, name, kTrackBytes - 1);
+      s.trackName[kTrackBytes - 1] = '\0';
+    } else {
+      s.trackName[0] = '\0';
+    }
+    s.trackKey.store(key, std::memory_order_release);
   }
 
   // Publishes the owner's value.  Never touches the request fields, so a
@@ -598,6 +621,17 @@ public:
     const Entry& e = entries_[static_cast<size_t>(i)];
     return e.seg->slot[e.slot].instanceId.load(std::memory_order_relaxed);
   }
+  uint64_t trackKey(int i) const noexcept {
+    const Entry& e = entries_[static_cast<size_t>(i)];
+    return e.seg->slot[e.slot].trackKey.load(std::memory_order_acquire);
+  }
+  void trackName(int i, char* out, size_t size) const noexcept {
+    if (!out || size == 0) return;
+    out[0] = '\0';
+    const Entry& e = entries_[static_cast<size_t>(i)];
+    std::strncpy(out, e.seg->slot[e.slot].trackName, size - 1);
+    out[size - 1] = '\0';
+  }
   uint32_t kind(int i) const noexcept {
     const Entry& e = entries_[static_cast<size_t>(i)];
     return e.seg->slot[e.slot].kind.load(std::memory_order_relaxed);
@@ -744,6 +778,7 @@ public:
   void unregisterSlot() noexcept {}
   void beat() noexcept {}
   void setBus(uint32_t) noexcept {}
+  void setTrackIdentity(const char*, uint64_t) noexcept {}
   void publish(int, double) noexcept {}
   bool takeRemote(int, double*) noexcept { return false; }
   void publishMeters(float, float, float, float, float) noexcept {}
@@ -774,6 +809,10 @@ public:
   uint32_t paramCount(int) const noexcept { return 0; }
   int ownerPid(int) const noexcept { return 0; }
   uint64_t instanceId(int) const noexcept { return 0; }
+  uint64_t trackKey(int) const noexcept { return 0; }
+  void trackName(int, char* out, size_t size) const noexcept {
+    if (out && size) out[0] = '\0';
+  }
   uint32_t kind(int) const noexcept { return kKindStrip; }
   int bypassParam(int) const noexcept { return -1; }
   bool metaReady(int) const noexcept { return false; }

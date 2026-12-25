@@ -33,6 +33,7 @@
 #include "cse/param_info.hpp"
 #include "cse/value_text.hpp"
 #include "insert_peer.hpp"
+#include "host_track.hpp"
 #include "dsp/inline_curve.hpp"
 #include "dsp/curve.hpp"
 #include "dsp/strip.hpp"
@@ -321,6 +322,7 @@ public:
   // -------------------------------------------------------------------------
   static bool CLAP_ABI init(const clap_plugin_t* p) {
     ClapPlugin* s = self(p);
+    if (s && s->host) s->hostTrack = suite::queryHostTrack(s->host);
     return s && s->host;
   }
 
@@ -343,10 +345,12 @@ public:
     s->strip.setTargets(s->readParams());
     s->strip.reset();
     s->publish();
+    s->hostTrack = suite::queryHostTrack(s->host);
     if (!s->peerRegistered &&
         s->peer.registerSlot(0, "Common Sense EQ", kParamCount,
                              suite::peer::kKindInsert, 0) >= 0) {
       s->peerRegistered = true;
+      s->peer.setTrackIdentity(s->hostTrack.name, s->hostTrack.key);
       suite::peer::ParamMeta meta[kParamCount];
       cse::fillParamMeta(meta);
       s->peer.publishMeta(meta, kParamCount);
@@ -1306,6 +1310,7 @@ public:
   // -------------------------------------------------------------------------
   clap_plugin_t plugin{};
   const clap_host_t* host = nullptr;
+  suite::HostTrackIdentity hostTrack;
   std::atomic<float> values[PORT_COUNT];
   std::atomic<bool> uiDirty[PORT_COUNT];
   std::atomic<bool> toUiDirty[PORT_COUNT];
