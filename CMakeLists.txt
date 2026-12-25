@@ -26,8 +26,10 @@ function(suite_hide_symbols target)
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN YES)
 endfunction()
-pkg_check_modules(LV2 REQUIRED IMPORTED_TARGET lv2)
-pkg_check_modules(LILV QUIET IMPORTED_TARGET lilv-0)
+if(NOT APPLE)
+  pkg_check_modules(LV2 REQUIRED IMPORTED_TARGET lv2)
+  pkg_check_modules(LILV QUIET IMPORTED_TARGET lilv-0)
+endif()
 pkg_check_modules(CAIRO REQUIRED IMPORTED_TARGET cairo)
 # The editor host is X11 today.  macOS builds the portable targets (DSP,
 # panel preview, tests) until the Cocoa view lands, so X11 stays optional.
@@ -55,8 +57,9 @@ function(cse_common target)
 endfunction()
 
 # ---------------------------------------------------------------------------
-# LV2 DSP + inline display (Harrison / Ardour)
+# LV2 DSP + inline display (Harrison / Ardour) — Linux only
 # ---------------------------------------------------------------------------
+if(NOT APPLE)
 add_library(common-sense-eq MODULE src/common_sense_eq.cpp)
 cse_common(common-sense-eq)
 target_link_libraries(common-sense-eq PRIVATE PkgConfig::LV2)
@@ -76,6 +79,7 @@ add_custom_target(common_sense_eq_bundle ALL
           "${CMAKE_BINARY_DIR}/lv2/common-sense-eq.lv2/"
   DEPENDS ${CSE_BUNDLE_FILES})
 add_dependencies(common_sense_eq_bundle common-sense-eq)
+endif()  # NOT APPLE
 
 # ---------------------------------------------------------------------------
 # X11 / Cairo editor, exposed as an LV2 UI so the CLAP build can reuse it
@@ -306,10 +310,12 @@ if(TARGET common_sense_eq_clap)
       "com.tylorismusic.commonsense")
 endif()
 
-install(TARGETS common-sense-eq
-  LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}/lv2/common-sense-eq.lv2")
-install(FILES lv2/manifest.ttl lv2/common-sense-eq.ttl
-  DESTINATION "${CMAKE_INSTALL_LIBDIR}/lv2/common-sense-eq.lv2")
+if(NOT APPLE)
+  install(TARGETS common-sense-eq
+    LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}/lv2/common-sense-eq.lv2")
+  install(FILES lv2/manifest.ttl lv2/common-sense-eq.ttl
+    DESTINATION "${CMAKE_INSTALL_LIBDIR}/lv2/common-sense-eq.lv2")
+endif()
 if(CSE_X11)
   install(TARGETS common_sense_eq_ui
     LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}/lv2/common-sense-eq.lv2")
@@ -331,7 +337,7 @@ add_executable(common_sense_eq_dsp_test test/test_dsp.cpp)
 cse_common(common_sense_eq_dsp_test)
 add_test(NAME common_sense_eq_dsp COMMAND common_sense_eq_dsp_test)
 
-if(LILV_FOUND)
+if(NOT APPLE AND LILV_FOUND)
   add_executable(common_sense_eq_host_test test/host_test.cpp)
   cse_common(common_sense_eq_host_test)
   target_link_libraries(common_sense_eq_host_test PRIVATE PkgConfig::LILV
