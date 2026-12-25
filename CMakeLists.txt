@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(common-sense-eq VERSION 0.1.5 LANGUAGES CXX)
+project(common-sense-eq VERSION 0.1.6 LANGUAGES CXX)
 
 # The CLAP is a file on Linux and a bundle directory on macOS; tests that
 # dlopen it need the executable inside the bundle, not the directory itself.
@@ -198,7 +198,7 @@ add_dependencies(common_sense_eq_vst3 common_sense_eq_clap_bundle)
 target_add_vst3_wrapper(TARGET common_sense_eq_vst3
   OUTPUT_NAME "CommonSenseEQ"
   BUNDLE_IDENTIFIER "com.tylorismusic.commonsense"
-  BUNDLE_VERSION "0.1.5"
+  BUNDLE_VERSION "0.1.6"
   ASSET_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/vst3"
   MACOS_EMBEDDED_CLAP_LOCATION "${CSE_CLAP_BUNDLE}")
 
@@ -207,7 +207,7 @@ add_dependencies(common_sense_eq_auv2 common_sense_eq_clap_bundle)
 target_add_auv2_wrapper(TARGET common_sense_eq_auv2
   OUTPUT_NAME "CommonSenseEQ"
   BUNDLE_IDENTIFIER "com.tylorismusic.commonsense"
-  BUNDLE_VERSION "0.1.5"
+  BUNDLE_VERSION "0.1.6"
   MANUFACTURER_NAME "tylorismusic"
   MANUFACTURER_CODE "Tylr"
   SUBTYPE_CODE "CsEQ"
@@ -292,6 +292,19 @@ add_custom_target(common_sense_eq_clap_bundle ALL
           "${CMAKE_BINARY_DIR}/clap/CommonSenseEQ.resources/CommonSenseEQUI.so"
   DEPENDS common_sense_eq_clap common_sense_eq_ui)
 endif()  # CSE_X11
+
+if(TARGET common_sense_eq_clap)
+  add_executable(common_sense_eq_tcp_embed_test test/test_tcp_embed.cpp)
+  cse_common(common_sense_eq_tcp_embed_test)
+  target_include_directories(common_sense_eq_tcp_embed_test PRIVATE
+    "${CMAKE_SOURCE_DIR}/third_party/clap/include")
+  target_link_libraries(common_sense_eq_tcp_embed_test PRIVATE
+    ${CMAKE_DL_LIBS} Threads::Threads)
+  add_dependencies(common_sense_eq_tcp_embed_test common_sense_eq_clap_bundle)
+  add_test(NAME common_sense_eq_tcp_embed
+    COMMAND common_sense_eq_tcp_embed_test "${CSE_CLAP_TEST_PATH}"
+      "com.tylorismusic.commonsense")
+endif()
 
 install(TARGETS common-sense-eq
   LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}/lv2/common-sense-eq.lv2")

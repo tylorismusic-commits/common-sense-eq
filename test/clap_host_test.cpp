@@ -202,7 +202,7 @@ int main(int argc, char** argv) {
                         &beforeFreq);
     }
     // Default Bell 2 is 270 Hz at 0 dB.
-    const auto rect = cse::plotRect(bitmap.w, bitmap.h, true);
+    const auto rect = cse::InlineDisplay::plotFor(bitmap.w, bitmap.h, true);
     const float nx = cse::freqX(270.0f, rect);
     const float ny = cse::dbY(0.0f, rect);
     draw.width = bitmap.w;

@@ -2,7 +2,7 @@
 
 [![build](https://github.com/tylorismusic-commits/common-sense-eq/actions/workflows/build.yml/badge.svg)](https://github.com/tylorismusic-commits/common-sense-eq/actions/workflows/build.yml)
 
-**Version 0.1.2** · [GitHub](https://github.com/tylorismusic-commits/common-sense-eq) · GPL-3.0-or-later
+**Version 0.1.6** · [GitHub](https://github.com/tylorismusic-commits/common-sense-eq) · GPL-3.0-or-later
 
 **Common Sense EQ** is a free, open-source 8-band channel EQ for Linux with
 dynamic bands, a spectrum analyzer, and EQ curves in the mixer strip of Ardour
@@ -46,7 +46,10 @@ included.
   extension, even when the editor is closed.
 - **REAPER embedded UI** — the curve lives in the TCP or MCP through
   `cockos.reaper_embedui`, and it is interactive: drag nodes, wheel for Q,
-  double-click to reset, right-click to enable/disable.
+  double-click to reset, right-click to enable/disable. The TCP view is a
+  dedicated wide/short horizontal strip with a compact product/band readout,
+  numbered markers and a highlighted selected band; the MCP keeps a compact
+  square/vertical fallback.
 - **Zero latency** — no oversampling, no lookahead, no reported latency.
 - **Same editor everywhere** — one Cairo/X11 editor for the LV2 and CLAP
   builds; no duplicated UI code.
@@ -134,8 +137,15 @@ MCP**. In the embedded view:
 
 - drag a node to change frequency and gain
 - wheel over the view to change Q
-- double-click a node to reset its gain
+- double-click a node to reset its gain (or frequency for cuts)
+- double-click empty space to ask REAPER to open the full editor
 - right-click near a band to enable or disable it
+
+The TCP strip requests a wide, short slot (5:1 preferred, 2:1 minimum,
+120×40 to 1800×300) and draws a compact header with the product label and the
+selected band's frequency, gain and Q. The MCP and older REAPER versions
+without context information use the compact fallback hints (square preferred,
+140×90 to 900×600).
 
 ## Controls
 
@@ -184,7 +194,9 @@ ctest --test-dir build --output-on-failure
 The suite covers flat transparency, analytic-vs-measured bell and cut
 responses, dynamic triggering and release, extreme-setting stability, the
 analyzer, LV2 bundle loading and inline rendering, CLAP parameter/state/embedded
-UI messages, and a live X11 editor test under Xvfb.
+UI messages, a headless REAPER TCP/MCP embed test (size hints, wide/short paint,
+drag, wheel Q, right-click toggle, double-click reset and empty-area editor
+request), and a live X11 editor test under Xvfb.
 
 ## Known limits
 
@@ -194,7 +206,11 @@ UI messages, and a live X11 editor test under Xvfb.
 - No external sidechain or undo history yet.
 - A/B state is per editor session and is not stored in the plugin state.
 - The embedded REAPER view supports node dragging, wheel Q, double-click reset,
-  and right-click enable; it does not show a context menu.
+  and right-click enable; it does not show a context menu. Double-clicking
+  empty space opens the full editor only when the host implements the CLAP host
+  GUI `request_show`; otherwise it is a no-op. The embedded labels use a small
+  built-in pixel face rather than the system Jost font, so they stay crisp and
+  dependency-free inside the host audio process.
 
 User presets are stored in `~/.config/CommonSenseEQ/presets` and can be
 exported to `~/Documents/Common Sense EQ Presets`; drag a preset file onto the

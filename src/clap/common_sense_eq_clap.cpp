@@ -173,7 +173,7 @@ public:
         "https://github.com/tylorismusic-commits/common-sense-eq",
         "",
         "https://github.com/tylorismusic-commits/common-sense-eq/issues",
-        "0.1.5",
+        "0.1.6",
         "Eight-band channel EQ with dynamic bands, an analyzer, and inline "
         "mixer-strip displays.",
         features};
@@ -301,6 +301,19 @@ public:
       return p;
     }();
     out = base;
+    out.selectedBand = selected;
+  }
+
+  bool requestShowEditor() {
+    if (!host || !host->get_extension) {
+      return false;
+    }
+    const auto* gui = static_cast<const clap_host_gui_t*>(
+        host->get_extension(host, CLAP_EXT_GUI));
+    if (!gui || !gui->request_show) {
+      return false;
+    }
+    return gui->request_show(host);
   }
 
   // -------------------------------------------------------------------------
@@ -1122,12 +1135,24 @@ public:
       if (!hints) {
         return 0;
       }
-      hints->preferred_aspect = 3 * 65536;
-      hints->minimum_aspect = 2 * 65536;
-      hints->min_width = 150;
-      hints->min_height = 46;
-      hints->max_width = 1800;
-      hints->max_height = 460;
+      const int context = hints->flags & 15;
+      if (context == 1) {
+        // TCP: a wide, short horizontal slot that fills the track lane.
+        hints->preferred_aspect = 5 * 65536; // 5:1
+        hints->minimum_aspect = 2 * 65536;   // 2:1
+        hints->min_width = 120;
+        hints->min_height = 40;
+        hints->max_width = 1800;
+        hints->max_height = 300;
+      } else {
+        // MCP and older hosts: compact square/vertical fallback.
+        hints->preferred_aspect = 1 * 65536;       // 1:1
+        hints->minimum_aspect = (3 * 65536) / 4;   // 3:4
+        hints->min_width = 140;
+        hints->min_height = 90;
+        hints->max_width = 900;
+        hints->max_height = 600;
+      }
       return 1;
     }
     if (msg == reaper::WM_PAINT) {
@@ -1143,8 +1168,9 @@ public:
       }
       InlineSnapshot snap;
       s->buildLiveSnapshot(snap);
+      const bool tcp = info->context == 1;
       std::vector<uint32_t> temp(static_cast<size_t>(w) * h, 0xff0e1420u);
-      InlineDisplay::drawInto(snap, w, h, temp.data(), w);
+      InlineDisplay::drawInto(snap, w, h, temp.data(), w, tcp);
       unsigned int* bits = bitmap->getBits();
       if (!bits) {
         return 0;
@@ -1169,13 +1195,14 @@ public:
       }
       const int w = info->width;
       const int h = info->height;
+      const bool tcp = info->context == 1;
       InlineSnapshot snap;
       s->buildLiveSnapshot(snap);
       const float mx = static_cast<float>(info->mouse_x);
       const float my = static_cast<float>(info->mouse_y);
 
       if (msg == reaper::WM_LBUTTONDOWN) {
-        const int band = InlineDisplay::hitBand(snap, w, h, mx, my);
+        const int band = InlineDisplay::hitBand(snap, w, h, mx, my, tcp);
         if (band >= 0) {
           s->embedBand = band;
           s->embedStartFreq = s->values[bandParam(band, kSlotFreq)].load();
@@ -1190,7 +1217,7 @@ public:
         return 0;
       }
       if (msg == reaper::WM_LBUTTONDBLCLK) {
-        const int band = InlineDisplay::hitBand(snap, w, h, mx, my);
+        const int band = InlineDisplay::hitBand(snap, w, h, mx, my, tcp);
         if (band >= 0) {
           if (bandHasGain(band)) {
             s->setParam(bandParam(band, kSlotGain), 0.0f);
@@ -1200,10 +1227,13 @@ public:
           s->selected = band;
           return reaper::RETNOTIFY_INVALIDATE;
         }
-        return 0;
+        // Empty area: ask the host to show the full editor.  Hosts without
+        // clap.host-gui simply ignore it, leaving the existing interaction.
+        return s->requestShowEditor() ? reaper::RETNOTIFY_HANDLED : 0;
       }
       if (msg == reaper::WM_RBUTTONUP) {
-        const int band = InlineDisplay::hitBand(snap, w, h, mx, my);
+        const int band =
+            InlineDisplay::hitBand(snap, w, h, mx, my, tcp, true);
         if (band >= 0) {
           const float now = s->values[bandParam(band, kSlotOn)].load();
           s->setParam(bandParam(band, kSlotOn), now > 0.5f ? 0.0f : 1.0f);
@@ -1213,7 +1243,7 @@ public:
         return 0;
       }
       if (msg == reaper::WM_MOUSEWHEEL) {
-        int band = InlineDisplay::hitBand(snap, w, h, mx, my);
+        int band = InlineDisplay::hitBand(snap, w, h, mx, my, tcp);
         if (band < 0) {
           band = s->selected;
         }
@@ -1229,10 +1259,10 @@ public:
       }
       if (msg == reaper::WM_MOUSEMOVE && s->embedBand >= 0) {
         const int band = s->embedBand;
-        const float freq = InlineDisplay::freqAtPoint(w, h, mx);
+        const float freq = InlineDisplay::freqAtPoint(w, h, mx, tcp);
         s->setParam(bandParam(band, kSlotFreq), clamp(freq, 20.0f, 20000.0f));
         if (bandHasGain(band)) {
-          const float db = InlineDisplay::dbAtPoint(w, h, my);
+          const float db = InlineDisplay::dbAtPoint(w, h, my, tcp);
           s->setParam(bandParam(band, kSlotGain), clamp(db, -30.0f, 30.0f));
         }
         return reaper::RETNOTIFY_INVALIDATE;

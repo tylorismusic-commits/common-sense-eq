@@ -1,7 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.1.6 — 2026-12-25
 
+- Dedicated REAPER TCP embedded display: context-aware horizontal size hints
+  (5:1 preferred, 120×40 to 1800×300), compact product and selected-band
+  frequency/gain/Q header, numbered band markers with a highlighted selected
+  band, and the existing drag/wheel/right-click/double-click interactions.
+  The MCP keeps a compact square/vertical fallback. Double-clicking empty
+  space asks the host to open the full editor via `clap.host-gui`.
 - Publishes the insert short name (`CSEQ`) and its response curve, which
   Suite Control draws above the EQ page controls.
 

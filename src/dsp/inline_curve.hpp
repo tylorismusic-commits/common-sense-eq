@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <vector>
 
 #include "curve.hpp"
@@ -23,6 +24,7 @@ struct InlineSnapshot {
   float dynDb[8] = {};
   float spectrum[32] = {};
   bool hasSpectrum = false;
+  int selectedBand = -1;
 };
 
 // Straight-alpha ARGB helpers.  The final buffer is opaque, which keeps the
@@ -106,6 +108,257 @@ inline void fillRect(uint32_t* pixels, int width, int height, int rowSpan,
       put(pixels, width, height, rowSpan, x, y, color, alpha);
     }
   }
+}
+
+inline void fillCircle(uint32_t* pixels, int width, int height, int rowSpan,
+                       float cx, float cy, float radius, uint32_t color,
+                       float alpha) {
+  if (radius <= 0.0f) {
+    return;
+  }
+  const int x0 = static_cast<int>(std::floor(cx - radius));
+  const int x1 = static_cast<int>(std::ceil(cx + radius));
+  const int y0 = static_cast<int>(std::floor(cy - radius));
+  const int y1 = static_cast<int>(std::ceil(cy + radius));
+  const float r2 = radius * radius;
+  for (int y = y0; y <= y1; ++y) {
+    for (int x = x0; x <= x1; ++x) {
+      const float dx = static_cast<float>(x) + 0.5f - cx;
+      const float dy = static_cast<float>(y) + 0.5f - cy;
+      if (dx * dx + dy * dy <= r2) {
+        put(pixels, width, height, rowSpan, x, y, color, alpha);
+      }
+    }
+  }
+}
+
+// Compact 5x7 pixel face for the embedded TCP/MCP readouts.  The editor
+// uses DejaVu/Jost-style sans lettering; the embedded view cannot rely on
+// Cairo or system fonts, so these short labels are drawn as crisp pixels in
+// the same palette and weight.
+inline const uint8_t* glyphRows(char ch) {
+  if (ch >= 'a' && ch <= 'z') {
+    ch = static_cast<char>(ch - 'a' + 'A');
+  }
+  static constexpr uint8_t kSpace[7] = {0, 0, 0, 0, 0, 0, 0};
+  static constexpr uint8_t kDigits[10][7] = {
+      {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E},
+      {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E},
+      {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F},
+      {0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E},
+      {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02},
+      {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E},
+      {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E},
+      {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08},
+      {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E},
+      {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C}};
+  if (ch >= '0' && ch <= '9') {
+    return kDigits[ch - '0'];
+  }
+  switch (ch) {
+    case 'A': { static constexpr uint8_t g[7] = {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}; return g; }
+    case 'B': { static constexpr uint8_t g[7] = {0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E}; return g; }
+    case 'C': { static constexpr uint8_t g[7] = {0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E}; return g; }
+    case 'D': { static constexpr uint8_t g[7] = {0x1C, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1C}; return g; }
+    case 'E': { static constexpr uint8_t g[7] = {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F}; return g; }
+    case 'F': { static constexpr uint8_t g[7] = {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10}; return g; }
+    case 'G': { static constexpr uint8_t g[7] = {0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0E}; return g; }
+    case 'H': { static constexpr uint8_t g[7] = {0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}; return g; }
+    case 'I': { static constexpr uint8_t g[7] = {0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E}; return g; }
+    case 'J': { static constexpr uint8_t g[7] = {0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C}; return g; }
+    case 'K': { static constexpr uint8_t g[7] = {0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11}; return g; }
+    case 'L': { static constexpr uint8_t g[7] = {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F}; return g; }
+    case 'M': { static constexpr uint8_t g[7] = {0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11}; return g; }
+    case 'N': { static constexpr uint8_t g[7] = {0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11}; return g; }
+    case 'O': { static constexpr uint8_t g[7] = {0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}; return g; }
+    case 'P': { static constexpr uint8_t g[7] = {0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10}; return g; }
+    case 'Q': { static constexpr uint8_t g[7] = {0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D}; return g; }
+    case 'R': { static constexpr uint8_t g[7] = {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11}; return g; }
+    case 'S': { static constexpr uint8_t g[7] = {0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E}; return g; }
+    case 'T': { static constexpr uint8_t g[7] = {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04}; return g; }
+    case 'U': { static constexpr uint8_t g[7] = {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}; return g; }
+    case 'V': { static constexpr uint8_t g[7] = {0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04}; return g; }
+    case 'W': { static constexpr uint8_t g[7] = {0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0A}; return g; }
+    case 'X': { static constexpr uint8_t g[7] = {0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11}; return g; }
+    case 'Y': { static constexpr uint8_t g[7] = {0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04}; return g; }
+    case 'Z': { static constexpr uint8_t g[7] = {0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F}; return g; }
+    case '.': { static constexpr uint8_t g[7] = {0, 0, 0, 0, 0, 0x06, 0x06}; return g; }
+    case '+': { static constexpr uint8_t g[7] = {0, 0x04, 0x04, 0x1F, 0x04, 0x04, 0}; return g; }
+    case '-': { static constexpr uint8_t g[7] = {0, 0, 0, 0x1F, 0, 0, 0}; return g; }
+    case '/': { static constexpr uint8_t g[7] = {0x01, 0x02, 0x02, 0x04, 0x08, 0x08, 0x10}; return g; }
+    case ':': { static constexpr uint8_t g[7] = {0, 0x06, 0x06, 0, 0x06, 0x06, 0}; return g; }
+    default: return kSpace;
+  }
+}
+
+inline int textWidth(const char* text, int scale) {
+  int n = 0;
+  while (text && text[n]) {
+    ++n;
+  }
+  return n > 0 ? (n * 6 - 1) * scale : 0;
+}
+
+inline void drawText(uint32_t* pixels, int width, int height, int rowSpan,
+                     const char* text, int x, int y, int scale,
+                     uint32_t color, float alpha) {
+  if (!text || scale <= 0) {
+    return;
+  }
+  int cx = x;
+  for (const char* p = text; *p; ++p, cx += 6 * scale) {
+    const uint8_t* rows = glyphRows(*p);
+    for (int row = 0; row < 7; ++row) {
+      const uint8_t bits = rows[row];
+      for (int col = 0; col < 5; ++col) {
+        if (bits & (0x10u >> col)) {
+          fillRect(pixels, width, height, rowSpan, cx + col * scale,
+                   y + row * scale, cx + (col + 1) * scale,
+                   y + (row + 1) * scale, color, alpha);
+        }
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Embedded layout: TCP is a wide/short horizontal strip with a compact header
+// showing the product and selected band; MCP/unknown keeps the compact plot.
+// ---------------------------------------------------------------------------
+inline int tcpHeaderHeight(int height) {
+  if (height >= 84) {
+    return 22;
+  }
+  if (height >= 64) {
+    return 18;
+  }
+  return 14;
+}
+
+inline PlotRect tcpPlotRect(int width, int height) {
+  const int header = tcpHeaderHeight(height);
+  const float padX = width >= 260 ? 6.0f : 4.0f;
+  const float top = static_cast<float>(header) + 2.0f;
+  const float bottom = static_cast<float>(height) - (height >= 70 ? 5.0f : 4.0f);
+  return {padX, top, std::max(padX + 1.0f, static_cast<float>(width) - padX),
+          std::max(top + 1.0f, bottom)};
+}
+
+inline PlotRect displayPlotRect(int width, int height, bool tcp) {
+  if (tcp) {
+    return tcpPlotRect(width, height);
+  }
+  return plotRect(width, height, height >= 34 && width >= 90);
+}
+
+inline void formatShortFreq(float hz, char* out, size_t size) {
+  if (hz >= 10000.0f) {
+    std::snprintf(out, size, "%.0fK", hz * 0.001f);
+  } else if (hz >= 1000.0f) {
+    std::snprintf(out, size, "%.1fK", hz * 0.001f);
+  } else {
+    std::snprintf(out, size, "%.0f", hz);
+  }
+}
+
+inline void formatTcpReadout(const InlineSnapshot& snap, int band, int detail,
+                             char* out, size_t size) {
+  if (!snap.params.enabled) {
+    std::snprintf(out, size, "BYPASS");
+    return;
+  }
+  const BandParams& bp = snap.params.bands[band];
+  if (!bp.on) {
+    std::snprintf(out, size, "B%d OFF", band + 1);
+    return;
+  }
+  char freq[16] = {};
+  formatShortFreq(bp.freq, freq, sizeof(freq));
+  const bool dyn = bp.dynOn && bandHasGain(band);
+  if (bandHasGain(band)) {
+    if (detail >= 2) {
+      std::snprintf(out, size, "B%d %sHZ %+.1fDB Q%.2f", band + 1, freq,
+                    bp.gainDb, bp.q);
+    } else if (detail == 1) {
+      std::snprintf(out, size, "B%d %s %+.1f Q%.2f", band + 1, freq,
+                    bp.gainDb, bp.q);
+    } else {
+      std::snprintf(out, size, "B%d %s", band + 1, freq);
+    }
+    if (dyn && detail >= 1 && size > 8) {
+      // Prefix a compact dynamics flag on shorter labels.
+      char tmp[48] = {};
+      std::snprintf(tmp, sizeof(tmp), "D %s", out);
+      std::snprintf(out, size, "%s", tmp);
+    }
+  } else {
+    if (detail >= 1) {
+      std::snprintf(out, size, "B%d %sHZ %d", band + 1, freq, bp.slope);
+    } else {
+      std::snprintf(out, size, "B%d %s", band + 1, freq);
+    }
+  }
+}
+
+inline void drawTcpHeader(const InlineSnapshot& snap, int width, int height,
+                          uint32_t* pixels, int rowSpan, int headerH) {
+  const uint32_t bg = argb(20, 29, 45);
+  const uint32_t line = argb(52, 68, 94);
+  const uint32_t accent = argb(127, 211, 168);
+  const uint32_t textColor = argb(202, 216, 235);
+  const uint32_t muted = argb(139, 152, 173);
+  fillRect(pixels, width, height, rowSpan, 0, 0, width, headerH, bg, 1.0f);
+  fillRect(pixels, width, height, rowSpan, 0, headerH - 1, width, headerH,
+           line, 0.95f);
+
+  int scale = 1;
+  if (headerH >= 20 && width >= 320) {
+    scale = 2;
+  }
+  const int textH = 7 * scale;
+  const int ty = std::max(0, (headerH - 1 - textH) / 2);
+
+  // A small accent bar anchors the product label on the left.
+  const int barW = std::max(2, scale + 1);
+  fillRect(pixels, width, height, rowSpan, 4, ty, 4 + barW, ty + textH,
+           accent, 0.95f);
+  const int brandX = 4 + barW + 4;
+  const char* brand = (width >= 440 && scale >= 2) ? "COMMON SENSE EQ" : "CSE";
+  int brandW = textWidth(brand, scale);
+  if (brandX + brandW > width - 6) {
+    brand = "CSE";
+    brandW = textWidth(brand, scale);
+  }
+  drawText(pixels, width, height, rowSpan, brand, brandX, ty, scale,
+           textColor, 0.92f);
+
+  const int band = snap.selectedBand >= 0 ? clamp(snap.selectedBand, 0, 7) : 3;
+  const int readoutMinX = brandX + brandW + 8;
+  const int available = width - 6 - readoutMinX;
+  char label[48] = {};
+  bool fits = false;
+  for (int detail = 2; detail >= 0 && !fits; --detail) {
+    formatTcpReadout(snap, band, detail, label, sizeof(label));
+    if (textWidth(label, scale) <= available + 2) {
+      fits = true;
+    }
+  }
+  if (!fits) {
+    std::snprintf(label, sizeof(label), "B%d", band + 1);
+  }
+  const int labelW = textWidth(label, scale);
+  const int labelX = std::max(readoutMinX, width - 7 - labelW);
+  const uint32_t bandCol = snap.params.enabled
+                               ? bandColor(band)
+                               : argb(120, 132, 150);
+  const int swatch = std::max(3, 3 * scale);
+  if (snap.params.enabled) {
+    fillRect(pixels, width, height, rowSpan, labelX - swatch - 5, ty + scale,
+             labelX - 5, ty + textH - scale, bandCol, 0.95f);
+  }
+  const uint32_t labelColor = snap.params.enabled ? bandCol : muted;
+  drawText(pixels, width, height, rowSpan, label, labelX, ty, scale,
+           labelColor, 0.98f);
 }
 
 inline void line(uint32_t* pixels, int width, int height, int rowSpan,
@@ -195,13 +448,15 @@ public:
   }
 
   static void drawInto(const InlineSnapshot& snap, int width, int height,
-                       uint32_t* pixels, int rowSpan) {
+                       uint32_t* pixels, int rowSpan, bool tcp = false) {
     const uint32_t bg = argb(14, 20, 32);
     const uint32_t border = argb(62, 78, 104);
     const uint32_t grid = argb(38, 52, 76);
     const uint32_t zero = argb(92, 112, 144);
-    const bool roomForGrid = height >= 34 && width >= 90;
-    const PlotRect r = plotRect(width, height, roomForGrid);
+    const PlotRect r = displayPlotRect(width, height, tcp);
+    const float plotH = r.bottom - r.top;
+    const bool roomForGrid =
+        tcp ? (plotH >= 26.0f && width >= 110) : (height >= 34 && width >= 90);
 
     fillRect(pixels, width, height, rowSpan, 0, 0, width, height, bg, 1.0f);
     fillRect(pixels, width, height, rowSpan, 0, 0, width, 1, border, 0.9f);
@@ -211,6 +466,11 @@ public:
     fillRect(pixels, width, height, rowSpan, width - 1, 0, width, height,
              border, 0.9f);
 
+    if (tcp) {
+      drawTcpHeader(snap, width, height, pixels, rowSpan,
+                    tcpHeaderHeight(height));
+    }
+
     if (roomForGrid) {
       static constexpr float kFreqs[] = {30, 50, 100, 200, 500, 1000,
                                          2000, 5000, 10000};
@@ -219,10 +479,12 @@ public:
         fillRect(pixels, width, height, rowSpan, x, static_cast<int>(r.top), x + 1,
                  static_cast<int>(r.bottom), grid, 0.55f);
       }
-      for (float db : {-24.0f, -12.0f, 12.0f, 24.0f}) {
-        const int y = static_cast<int>(std::lround(dbY(db, r)));
-        fillRect(pixels, width, height, rowSpan, static_cast<int>(r.left), y,
-                 static_cast<int>(r.right), y + 1, grid, 0.45f);
+      if (!tcp || plotH >= 44.0f) {
+        for (float db : {-24.0f, -12.0f, 12.0f, 24.0f}) {
+          const int y = static_cast<int>(std::lround(dbY(db, r)));
+          fillRect(pixels, width, height, rowSpan, static_cast<int>(r.left), y,
+                   static_cast<int>(r.right), y + 1, grid, 0.45f);
+        }
       }
     }
 
@@ -343,8 +605,14 @@ public:
       }
     }
 
-    // Band handles.
-    if (width >= 90 && height >= 26) {
+    // Band handles.  The TCP strip always shows them; the selected band gets
+    // a white ring and a tiny band number when there is room.
+    const int selectedBand = snap.selectedBand;
+    const bool drawHandles = tcp ? (width >= 24 && height >= 20)
+                                 : (width >= 90 && height >= 26);
+    if (drawHandles) {
+      const bool labelBands =
+          tcp && width >= 240 && (r.bottom - r.top) >= 34.0f;
       for (int b = 0; b < 8; ++b) {
         const BandParams& bp = snap.params.bands[b];
         if (!bp.on) {
@@ -352,30 +620,67 @@ public:
         }
         const float x = freqX(bp.freq, r);
         const float y = dbY(clamp(bp.gainDb + snap.dynDb[b], -30.0f, 30.0f), r);
-        const int rad = (b == 0 || b == 7) ? 1 : 2;
-        for (int yy = -rad; yy <= rad; ++yy) {
-          for (int xx = -rad; xx <= rad; ++xx) {
-            put(pixels, width, height, rowSpan,
-                static_cast<int>(std::lround(x)) + xx,
-                static_cast<int>(std::lround(y)) + yy, bandColor(b), 0.95f);
+        const bool isSelected = tcp && b == selectedBand;
+        if (tcp) {
+          const bool compact = height < 60;
+          const float rad = isSelected ? (compact ? 3.0f : 4.0f)
+                                       : (compact ? 2.0f : 2.5f);
+          if (isSelected) {
+            fillCircle(pixels, width, height, rowSpan, x, y, rad + 2.0f,
+                       argb(245, 250, 252), 0.85f);
+          } else {
+            fillCircle(pixels, width, height, rowSpan, x, y, rad + 1.0f,
+                       argb(10, 15, 24), 0.85f);
           }
+          fillCircle(pixels, width, height, rowSpan, x, y, rad,
+                     bandColor(b), 0.97f);
+          fillCircle(pixels, width, height, rowSpan, x, y,
+                     isSelected ? 1.5f : 1.0f, argb(245, 250, 252), 0.95f);
+          if (labelBands) {
+            char digit[2] = {static_cast<char>('1' + b), '\0'};
+            int tx = static_cast<int>(std::lround(x)) + static_cast<int>(rad) + 2;
+            int ty = static_cast<int>(std::lround(y)) - 8;
+            if (tx > static_cast<int>(r.right) - 7) {
+              tx = static_cast<int>(std::lround(x)) - static_cast<int>(rad) - 7;
+            }
+            if (ty < static_cast<int>(r.top)) {
+              ty = static_cast<int>(r.top);
+            }
+            drawText(pixels, width, height, rowSpan, digit, tx, ty, 1,
+                     argb(226, 236, 240), 0.8f);
+          }
+        } else {
+          const int rad = (b == 0 || b == 7) ? 1 : 2;
+          for (int yy = -rad; yy <= rad; ++yy) {
+            for (int xx = -rad; xx <= rad; ++xx) {
+              put(pixels, width, height, rowSpan,
+                  static_cast<int>(std::lround(x)) + xx,
+                  static_cast<int>(std::lround(y)) + yy, bandColor(b), 0.95f);
+            }
+          }
+          put(pixels, width, height, rowSpan,
+              static_cast<int>(std::lround(x)),
+              static_cast<int>(std::lround(y)), argb(245, 250, 252), 0.9f);
         }
-        put(pixels, width, height, rowSpan,
-            static_cast<int>(std::lround(x)),
-            static_cast<int>(std::lround(y)), argb(245, 250, 252), 0.9f);
       }
     }
   }
 
   // Geometry used by Reaper's embedded mouse handling.
+  static PlotRect plotFor(int width, int height, bool tcp) {
+    return displayPlotRect(width, height, tcp);
+  }
+
   static int hitBand(const InlineSnapshot& snap, int width, int height,
-                     float mx, float my) {
-    const PlotRect r = plotRect(width, height, height >= 34 && width >= 90);
+                     float mx, float my, bool tcp = false,
+                     bool includeDisabled = false) {
+    const PlotRect r = displayPlotRect(width, height, tcp);
     int best = -1;
-    float bestDist = 14.0f * 14.0f;
+    const float radius = tcp ? 13.0f : 14.0f;
+    float bestDist = radius * radius;
     for (int b = 0; b < 8; ++b) {
       const BandParams& bp = snap.params.bands[b];
-      if (!bp.on) {
+      if (!bp.on && !includeDisabled) {
         continue;
       }
       const float x = freqX(bp.freq, r);
@@ -391,12 +696,14 @@ public:
     return best;
   }
 
-  static float dbAtPoint(int width, int height, float my) {
-    return yDb(my, plotRect(width, height, height >= 34 && width >= 90));
+  static float dbAtPoint(int width, int height, float my,
+                         bool tcp = false) {
+    return yDb(my, displayPlotRect(width, height, tcp));
   }
 
-  static float freqAtPoint(int width, int height, float mx) {
-    return logFreq(mx, plotRect(width, height, height >= 34 && width >= 90));
+  static float freqAtPoint(int width, int height, float mx,
+                           bool tcp = false) {
+    return logFreq(mx, displayPlotRect(width, height, tcp));
   }
 
 private:
