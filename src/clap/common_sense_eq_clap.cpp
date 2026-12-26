@@ -360,8 +360,15 @@ public:
                           s->linkSlot.load(std::memory_order_relaxed));
       s->peerRun.store(true, std::memory_order_relaxed);
       s->peerThread = std::thread([s] {
+        int trackTicks = 0;
         while (s->peerRun.load(std::memory_order_relaxed)) {
           if (s->peerRegistered) {
+            if (++trackTicks >= 25) {
+              trackTicks = 0;
+              if (s->host && s->host->request_callback) {
+                s->host->request_callback(s->host);
+              }
+            }
             for (int i = 0; i < kParamCount; ++i) {
               const uint32_t id = kParams[i].index;
               double v = 0.0;
@@ -421,7 +428,14 @@ public:
     }
   }
 
-  static void CLAP_ABI onMainThread(const clap_plugin_t*) {}
+  static void CLAP_ABI onMainThread(const clap_plugin_t* p) {
+    ClapPlugin* s = self(p);
+    if (!s) return;
+  s->hostTrack = suite::queryHostTrack(s->host);
+  if (s->peerRegistered) {
+    s->peer.setTrackIdentity(s->hostTrack.name, s->hostTrack.key);
+  }
+  }
 
   static void applyEvent(ClapPlugin* s, const clap_event_header_t* h) {
     if (!h || h->space_id != CLAP_CORE_EVENT_SPACE_ID) {
